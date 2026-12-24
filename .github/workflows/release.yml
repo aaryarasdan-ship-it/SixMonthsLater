@@ -1,0 +1,61 @@
+name: Build Windows Standalone Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to attach Windows .exe zip to'
+        required: true
+        default: 'v0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Build runnable JAR
+        shell: pwsh
+        run: |
+          .\gradlew.bat :lwjgl3:jar --no-daemon
+          $jar = Get-ChildItem -Path "lwjgl3\build\libs\SixMonthsLater-*.jar" | Select-Object -First 1
+          New-Item -ItemType Directory -Force -Path "build\jpackage-input" | Out-Null
+          Copy-Item $jar.FullName "build\jpackage-input\SixMonthsLater.jar"
+
+      - name: Package standalone Windows .exe app-image with bundled JRE
+        shell: pwsh
+        run: |
+          & "$env:JAVA_HOME\bin\jpackage.exe" `
+            --type app-image `
+            --name "Six Months Later" `
+            --input "build\jpackage-input" `
+            --main-jar "SixMonthsLater.jar" `
+            --main-class com.sixmonthslater.desktop.DesktopLauncher `
+            --dest "build\dist" `
+            --java-options "--enable-native-access=ALL-UNNAMED"
+
+      - name: Zip Windows standalone bundle
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "build\dist\Six Months Later" -DestinationPath "SixMonthsLater-Windows-x64.zip" -Force
+
+      - name: Upload Windows zip to GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          gh release upload $tag "SixMonthsLater-Windows-x64.zip" --clobber
