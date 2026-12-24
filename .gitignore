@@ -1,0 +1,11 @@
+.gradle/
+build/
+core/build/
+lwjgl3/build/
+Six Months Later.app/
+Six Months Later/
+*.zip
+*.dmg
+.DS_Store
+.idea/
+*.iml

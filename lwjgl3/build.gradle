@@ -1,0 +1,65 @@
+apply plugin: 'application'
+
+application {
+    mainClass = 'com.sixmonthslater.desktop.DesktopLauncher'
+}
+
+dependencies {
+    implementation project(':core')
+    implementation "com.badlogicgames.gdx:gdx-backend-lwjgl3:$gdxVersion"
+    implementation "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-desktop"
+    implementation "com.badlogicgames.gdx:gdx-freetype-platform:$gdxVersion:natives-desktop"
+}
+
+run {
+    workingDir = rootProject.file('assets')
+    setIgnoreExitValue(true)
+
+    def osName = System.getProperty('os.name').toLowerCase()
+    if (osName.contains('mac')) {
+        jvmArgs += '-XstartOnFirstThread'
+    }
+}
+
+jar {
+    archiveFileName = "${appName}-${version}.jar"
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    dependsOn configurations.runtimeClasspath
+    from {
+        configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) }
+    }
+    manifest {
+        attributes 'Main-Class': application.mainClass.get()
+    }
+}
+
+tasks.register('packageApp', Exec) {
+    dependsOn tasks.named('jar')
+    doFirst {
+        def appDir = rootProject.file('Six Months Later.app')
+        if (appDir.exists()) {
+            delete appDir
+        }
+        def winDir = rootProject.file('Six Months Later')
+        if (winDir.exists()) {
+            delete winDir
+        }
+    }
+    def osName = System.getProperty('os.name').toLowerCase()
+    def javaHome = System.getProperty('java.home')
+    def jpackageExe = osName.contains('win') ? "${javaHome}\\bin\\jpackage.exe" : "${javaHome}/bin/jpackage"
+    def cmd = [
+            jpackageExe,
+            '--type', 'app-image',
+            '--name', 'Six Months Later',
+            '--input', "${buildDir}/libs",
+            '--main-jar', "${appName}-${version}.jar",
+            '--main-class', application.mainClass.get(),
+            '--dest', rootProject.projectDir.absolutePath,
+            '--java-options', '--enable-native-access=ALL-UNNAMED'
+    ]
+    if (osName.contains('mac')) {
+        cmd += ['--java-options', '-XstartOnFirstThread']
+    }
+    commandLine cmd
+}
