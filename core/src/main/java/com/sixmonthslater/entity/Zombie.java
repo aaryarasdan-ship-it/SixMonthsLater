@@ -233,7 +233,7 @@ public class Zombie {
                     stateTimer = 2f;
                     break;
                 }
-                if (distToPlayer < 0.92f && attackCooldown <= 0f) {
+                if (!player.isDriving() && distToPlayer < 0.92f && attackCooldown <= 0f) {
                     state = State.ATTACK_WINDUP;
                     stateTimer = 0.42f;
                     attackHitApplied = false;
@@ -252,7 +252,7 @@ public class Zombie {
                 stateTimer -= dt;
                 if (!attackHitApplied && stateTimer <= 0.14f) {
                     attackHitApplied = true;
-                    if (player.alive && distToPlayer < 1.12f) {
+                    if (player.alive && !player.isDriving() && distToPlayer < 1.12f) {
                         player.receiveZombieAttack();
                         world.spawnBloodSplatter(player.pos.x, player.pos.y, angleToPlayer, 7);
                     }

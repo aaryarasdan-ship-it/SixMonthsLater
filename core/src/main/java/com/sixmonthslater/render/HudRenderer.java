@@ -11,6 +11,7 @@ import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
 import com.sixmonthslater.entity.BodyHealth;
+import com.sixmonthslater.entity.Car;
 import com.sixmonthslater.entity.Player;
 import com.sixmonthslater.entity.TimedAction;
 import com.sixmonthslater.items.ItemType;
@@ -63,7 +64,7 @@ public class HudRenderer implements Disposable {
 
     public void render(Player player, int aliveZombies, int totalZombies,
                        Prop nearbySink, LootContainer nearbyContainer, WallSegment nearbyDoor,
-                       OrthographicCamera cam2d) {
+                       Car nearbyCar, OrthographicCamera cam2d) {
         pulseTime += Gdx.graphics.getDeltaTime();
 
         float w = hudCam.viewportWidth;
@@ -75,23 +76,30 @@ public class HudRenderer implements Disposable {
         batch.setProjectionMatrix(hudCam.combined);
         batch.begin();
 
-        // Minimal top-left weapon & stance pill
+        // Minimal top-left weapon/vehicle & stance pill
         ui.drawRoundedPanel(batch, 16, h - 78, 224, 62, panelFill, panelBorder);
-        ItemType eq = player.inventory.equippedWeapon;
-        String weaponName = (eq != null) ? eq.displayName : "Bare Hands";
-        ui.boldFont.setColor(0.96f, 0.84f, 0.48f, 1f);
-        ui.boldFont.draw(batch, "Weapon: " + weaponName, 28, h - 28);
+        if (player.isDriving()) {
+            ui.boldFont.setColor(0.62f, 0.88f, 0.96f, 1f);
+            ui.boldFont.draw(batch, "Vehicle: " + player.currentCar.style.displayName, 28, h - 28);
+            ui.bodyFont.setColor(0.56f, 0.90f, 0.64f, 1f);
+            ui.bodyFont.draw(batch, "Status: DRIVING", 28, h - 50);
+        } else {
+            ItemType eq = player.inventory.equippedWeapon;
+            String weaponName = (eq != null) ? eq.displayName : "Bare Hands";
+            ui.boldFont.setColor(0.96f, 0.84f, 0.48f, 1f);
+            ui.boldFont.draw(batch, "Weapon: " + weaponName, 28, h - 28);
 
-        String stance = !player.alive ? "DEAD"
-                : player.aiming ? "AIMING (RMB)"
-                : player.sprinting ? "SPRINTING"
-                : player.sneaking ? "SNEAKING"
-                : "WALKING";
-        Color stanceCol = player.aiming ? new Color(0.98f, 0.84f, 0.36f, 1f)
-                : player.sneaking ? new Color(0.60f, 0.82f, 0.95f, 1f)
-                : new Color(0.84f, 0.86f, 0.88f, 1f);
-        ui.bodyFont.setColor(stanceCol);
-        ui.bodyFont.draw(batch, "Stance: " + stance, 28, h - 50);
+            String stance = !player.alive ? "DEAD"
+                    : player.aiming ? "AIMING (RMB)"
+                    : player.sprinting ? "SPRINTING"
+                    : player.sneaking ? "SNEAKING"
+                    : "WALKING";
+            Color stanceCol = player.aiming ? new Color(0.98f, 0.84f, 0.36f, 1f)
+                    : player.sneaking ? new Color(0.60f, 0.82f, 0.95f, 1f)
+                    : new Color(0.84f, 0.86f, 0.88f, 1f);
+            ui.bodyFont.setColor(stanceCol);
+            ui.bodyFont.draw(batch, "Stance: " + stance, 28, h - 50);
+        }
 
         // Top-right survival clock panel (starts Day 1, 09:00 AM; 1 real sec = 1 in-game min)
         int totalMinutes = 9 * 60 + (int) player.timeSurvived;
@@ -157,16 +165,24 @@ public class HudRenderer implements Disposable {
             layout.setText(ui.boldFont, player.statusToast);
             float tw = layout.width + 32f;
             float alpha = Math.min(1f, player.statusToastTimer * 1.5f);
-            ui.drawRoundedPanel(batch, w * 0.5f - tw * 0.5f, 84, tw, 32,
+            float toastY = player.isDriving() ? 136f : 84f;
+            ui.drawRoundedPanel(batch, w * 0.5f - tw * 0.5f, toastY, tw, 32,
                     new Color(0.08f, 0.11f, 0.14f, 0.88f * alpha), new Color(0.45f, 0.52f, 0.58f, 0.85f * alpha));
             ui.boldFont.setColor(0.96f, 0.94f, 0.72f, alpha);
-            ui.boldFont.draw(batch, player.statusToast, w * 0.5f - layout.width * 0.5f, 105);
+            ui.boldFont.draw(batch, player.statusToast, w * 0.5f - layout.width * 0.5f, toastY + 21f);
         }
 
-        // Contextual interaction prompt
-        if (player.alive) {
+        // Project Zomboid-style Car Dashboard when driving
+        if (player.alive && player.isDriving()) {
+            renderCarDashboard(player.currentCar, w * 0.5f, 16f);
+        }
+
+        // Contextual interaction prompt (on foot)
+        if (player.alive && !player.isDriving()) {
             String prompt = null;
-            if (nearbySink != null) {
+            if (nearbyCar != null) {
+                prompt = "[E] Enter " + nearbyCar.style.displayName;
+            } else if (nearbySink != null) {
                 prompt = "[E] Drink from Sink / Refill Bottle";
             } else if (nearbyDoor != null) {
                 prompt = nearbyDoor.open ? "[E] Close Door" : "[E] Open Door";
@@ -184,17 +200,18 @@ public class HudRenderer implements Disposable {
 
         // Bottom-left toggleable controls panel ([F1])
         if (showControls) {
-            ui.drawRoundedPanel(batch, 16, 16, 336, 168, panelFill, panelBorder);
+            ui.drawRoundedPanel(batch, 16, 16, 336, 184, panelFill, panelBorder);
             ui.boldFont.setColor(0.95f, 0.88f, 0.62f, 1f);
-            ui.boldFont.draw(batch, "CONTROLS  [F1]", 28, 170);
+            ui.boldFont.draw(batch, "CONTROLS  [F1]", 28, 186);
             ui.smallFont.setColor(0.84f, 0.88f, 0.92f, 1f);
-            ui.smallFont.draw(batch, "WASD           Move  |  Shift / C  Sprint / Sneak", 28, 148);
-            ui.smallFont.draw(batch, "RMB / Ctrl     Hold to Aim (face cursor)", 28, 130);
-            ui.smallFont.draw(batch, "Left Click     Melee Attack  /  Click Object to Loot", 28, 112);
-            ui.smallFont.draw(batch, "Space          Shove (knocks zombies down)", 28, 94);
-            ui.smallFont.draw(batch, "E / H / M      Door & Sink | Body Health | World Map", 28, 76);
-            ui.smallFont.draw(batch, "TAB / I        Inventory (Drag & Drop / Click Use)", 28, 58);
-            ui.smallFont.draw(batch, "Scroll / ESC   Zoom  |  Pause & Video Settings", 28, 40);
+            ui.smallFont.draw(batch, "WASD           Move / Drive  |  Shift/C  Sprint/Sneak", 28, 164);
+            ui.smallFont.draw(batch, "RMB / Ctrl     Hold to Aim (face cursor)", 28, 146);
+            ui.smallFont.draw(batch, "Left Click     Melee Attack  /  Click Object to Loot", 28, 128);
+            ui.smallFont.draw(batch, "Space          Shove  |  Handbrake (in car)", 28, 110);
+            ui.smallFont.draw(batch, "E / L          Car, Door, Sink  |  Headlights", 28, 92);
+            ui.smallFont.draw(batch, "H / M          Body Health  |  World Map", 28, 74);
+            ui.smallFont.draw(batch, "TAB / I        Inventory (Drag & Drop / Click Use)", 28, 56);
+            ui.smallFont.draw(batch, "Scroll / ESC   Zoom  |  Pause & Video Settings", 28, 38);
         }
 
         // Red hurt vignette flash
@@ -505,6 +522,160 @@ public class HudRenderer implements Disposable {
         if (sev >= 3) return new Color(0.98f, 0.36f, 0.34f, 0.96f);
         if (sev == 2) return new Color(0.98f, 0.66f, 0.32f, 0.95f);
         return new Color(0.96f, 0.86f, 0.44f, 0.94f);
+    }
+
+    /**
+     * Renders a Project Zomboid-inspired vehicle instrument dashboard centered at the bottom.
+     */
+    private void renderCarDashboard(Car car, float centerX, float bottomY) {
+        float dashW = 472f;
+        float dashH = 112f;
+        float x = centerX - dashW * 0.5f;
+        float y = bottomY;
+
+        // Dark charcoal automotive console bezel
+        ui.drawRoundedPanel(batch, x, y, dashW, dashH,
+                new Color(0.06f, 0.07f, 0.09f, 0.94f), new Color(0.34f, 0.39f, 0.46f, 0.90f));
+
+        // 1. Left Analog Dial: Tachometer (0..6000 RPM)
+        float rpmCx = x + 64f;
+        float rpmCy = y + 58f;
+        float rpmRadius = 40f;
+        float rpmFrac = MathUtils.clamp(car.rpm / 6000f, 0f, 1f);
+        drawAnalogDial(rpmCx, rpmCy, rpmRadius, rpmFrac, 6, 5, -1,
+                "RPM", String.format("%.1f", car.rpm / 1000f), new Color(0.88f, 0.52f, 0.24f, 1f));
+
+        // 2. Center Analog Dial: Speedometer (0..60 km/h, 20 km/h kill mark, 50 km/h limiter)
+        float spdCx = x + 174f;
+        float spdCy = y + 58f;
+        float spdRadius = 45f;
+        float absKmh = Math.abs(car.speedKmh);
+        float spdFrac = MathUtils.clamp(absKmh / 60f, 0f, 1f);
+        drawAnalogDial(spdCx, spdCy, spdRadius, spdFrac, 6, 5, 2,
+                "KM/H", String.valueOf(Math.round(absKmh)),
+                absKmh >= Car.KILL_SPEED_KMH ? new Color(0.98f, 0.36f, 0.26f, 1f) : new Color(0.95f, 0.92f, 0.72f, 1f));
+
+        // Gear badge tucked at the bottom of the speedometer
+        String gear = car.getGearLabel();
+        Color gearBg = "R".equals(gear) ? new Color(0.55f, 0.20f, 0.18f, 0.96f)
+                : "P".equals(gear) ? new Color(0.24f, 0.26f, 0.30f, 0.96f)
+                : new Color(0.16f, 0.38f, 0.28f, 0.96f);
+        ui.drawRoundedRect(batch, spdCx - 13f, y + 8f, 26f, 18f, gearBg, new Color(0.54f, 0.60f, 0.66f, 0.85f));
+        drawCentered(ui.smallFont, gear, spdCx, y + 21f, new Color(0.96f, 0.96f, 0.94f, 1f));
+
+        // 3. Right Instrument Cluster: Vehicle Title, Fuel Bar, Status Lamps, Controls Hint
+        float rx = x + 236f;
+        float rw = dashW - 250f;
+
+        // Vehicle name + limiter tag
+        ui.boldFont.setColor(0.92f, 0.94f, 0.96f, 1f);
+        ui.boldFont.draw(batch, car.style.displayName.toUpperCase(), rx, y + dashH - 14f);
+        ui.smallFont.setColor(0.62f, 0.68f, 0.74f, 1f);
+        ui.smallFont.draw(batch, "LIMIT 50", rx + rw - 54f, y + dashH - 15f);
+
+        // Fuel gauge bar (E — F)
+        float fuelY = y + 66f;
+        float fuelPct = MathUtils.clamp(car.fuel / 100f, 0f, 1f);
+        ui.smallFont.setColor(0.86f, 0.42f, 0.32f, 1f);
+        ui.smallFont.draw(batch, "E", rx, fuelY + 11f);
+        ui.smallFont.setColor(0.56f, 0.86f, 0.62f, 1f);
+        ui.smallFont.draw(batch, "F", rx + rw - 8f, fuelY + 11f);
+
+        float barX = rx + 14f;
+        float barW = rw - 28f;
+        ui.drawRoundedRect(batch, barX, fuelY, barW, 11f,
+                new Color(0.13f, 0.16f, 0.20f, 0.96f), new Color(0.36f, 0.42f, 0.48f, 0.85f));
+        if (fuelPct > 0.01f) {
+            Color fuelCol = fuelPct < 0.15f ? new Color(0.92f, 0.24f, 0.22f, 0.96f)
+                    : fuelPct < 0.35f ? new Color(0.92f, 0.66f, 0.22f, 0.96f)
+                    : new Color(0.34f, 0.76f, 0.48f, 0.96f);
+            ui.drawRoundedRect(batch, barX + 1f, fuelY + 1f, Math.max(4f, (barW - 2f) * fuelPct), 9f, fuelCol, null);
+        }
+
+        // Three PZ-style dashboard warning/status lamps: ENG, LIGHTS, BRAKE
+        float lampY = y + 34f;
+        float lampW = (rw - 12f) / 3f;
+        drawDashLamp(rx, lampY, lampW, 22f, "ENG",
+                car.engineRunning, new Color(0.20f, 0.66f, 0.36f, 0.95f), new Color(0.68f, 0.20f, 0.18f, 0.85f));
+        drawDashLamp(rx + lampW + 6f, lampY, lampW, 22f, "LIGHTS",
+                car.headlightsOn, new Color(0.34f, 0.74f, 0.92f, 0.96f), new Color(0.16f, 0.19f, 0.24f, 0.92f));
+        drawDashLamp(rx + (lampW + 6f) * 2f, lampY, lampW, 22f, "BRAKE",
+                car.braking, new Color(0.90f, 0.22f, 0.20f, 0.96f), new Color(0.16f, 0.19f, 0.24f, 0.92f));
+
+        // Compact driving controls hint along bottom right
+        ui.smallFont.setColor(0.62f, 0.68f, 0.75f, 1f);
+        ui.smallFont.draw(batch, "[L] Lights   [Space] Brake   [E] Exit", rx, y + 21f);
+    }
+
+    private void drawAnalogDial(float cx, float cy, float radius, float fraction,
+                                int majorTicks, int redlineTick, int warnTick,
+                                String unitLabel, String readout, Color needleCol) {
+        // Dial background disc & metallic ring
+        float dia = radius * 2f;
+        batch.setColor(0.09f, 0.11f, 0.14f, 0.98f);
+        batch.draw(ui.moodleCircle, cx - radius, cy - radius, dia, dia);
+        batch.setColor(0.42f, 0.48f, 0.56f, 0.90f);
+        batch.draw(ui.moodleRing, cx - radius, cy - radius, dia, dia);
+
+        // Sweep from 225 deg (bottom-left) clockwise to -45 deg (bottom-right) = 270 deg span
+        float startDeg = 225f;
+        float spanDeg = 270f;
+
+        // Tick marks around the arc
+        for (int i = 0; i <= majorTicks; i++) {
+            float t = i / (float) majorTicks;
+            float deg = startDeg - t * spanDeg;
+            float rad = deg * MathUtils.degreesToRadians;
+            boolean isRed = redlineTick >= 0 && i >= redlineTick;
+            boolean isWarn = warnTick >= 0 && i == warnTick;
+
+            Color tickCol = isRed ? new Color(0.95f, 0.26f, 0.24f, 0.98f)
+                    : isWarn ? new Color(0.96f, 0.72f, 0.24f, 0.96f)
+                    : new Color(0.76f, 0.80f, 0.86f, 0.88f);
+            float tickLen = (isRed || isWarn) ? 8.5f : 6.5f;
+            float tickW = (isRed || isWarn) ? 2.4f : 1.8f;
+            float innerR = radius - 3.5f - tickLen;
+            float tx = cx + MathUtils.cos(rad) * innerR;
+            float ty = cy + MathUtils.sin(rad) * innerR;
+
+            batch.setColor(tickCol);
+            batch.draw(textures.whitePixel,
+                    tx, ty - tickW * 0.5f,
+                    0f, tickW * 0.5f,
+                    tickLen, tickW,
+                    1f, 1f, deg,
+                    0, 0, 1, 1, false, false);
+        }
+
+        // Rotating needle
+        float needleDeg = startDeg - MathUtils.clamp(fraction, 0f, 1f) * spanDeg;
+        float needleLen = radius - 10f;
+        float needleW = 2.6f;
+        batch.setColor(needleCol);
+        batch.draw(textures.whitePixel,
+                cx, cy - needleW * 0.5f,
+                0f, needleW * 0.5f,
+                needleLen, needleW,
+                1f, 1f, needleDeg,
+                0, 0, 1, 1, false, false);
+
+        // Center hub cap
+        batch.setColor(0.24f, 0.28f, 0.34f, 1f);
+        batch.draw(ui.moodleCircle, cx - 5f, cy - 5f, 10f, 10f);
+        batch.setColor(Color.WHITE);
+
+        // Digital readout & unit label
+        drawCentered(ui.boldFont, readout, cx, cy - 11f, new Color(0.96f, 0.96f, 0.94f, 1f));
+        drawCentered(ui.smallFont, unitLabel, cx, cy + 16f, new Color(0.60f, 0.66f, 0.74f, 1f));
+    }
+
+    private void drawDashLamp(float x, float y, float w, float h, String label,
+                              boolean active, Color activeCol, Color inactiveCol) {
+        Color bg = active ? activeCol : inactiveCol;
+        Color border = active ? new Color(0.94f, 0.96f, 0.98f, 0.85f) : new Color(0.32f, 0.36f, 0.42f, 0.72f);
+        ui.drawRoundedRect(batch, x, y, w, h, bg, border);
+        Color txtCol = active ? new Color(0.98f, 0.98f, 0.98f, 1f) : new Color(0.52f, 0.56f, 0.62f, 0.85f);
+        drawCentered(ui.smallFont, label, x + w * 0.5f, y + 15f, txtCol);
     }
 
     private void drawCentered(BitmapFont f, String text, float cx, float y, Color c) {

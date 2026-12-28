@@ -9,6 +9,7 @@ import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
+import com.sixmonthslater.entity.Car;
 import com.sixmonthslater.entity.Player;
 import com.sixmonthslater.entity.Zombie;
 import com.sixmonthslater.items.ItemType;
@@ -234,12 +235,31 @@ public class SixMonthsLaterGame extends ApplicationAdapter {
                     hudRenderer.showControls = !hudRenderer.showControls;
                     return true;
                 }
-                if (keycode == Input.Keys.C && player.alive) {
+                if (keycode == Input.Keys.C && player.alive && !player.isDriving()) {
                     player.sneaking = !player.sneaking;
                     return true;
                 }
+                if (keycode == Input.Keys.L && player.alive && player.isDriving()) {
+                    player.currentCar.headlightsOn = !player.currentCar.headlightsOn;
+                    player.showToast(player.currentCar.headlightsOn ? "Headlights ON" : "Headlights OFF");
+                    return true;
+                }
+                if (keycode == Input.Keys.V && player.alive && player.isDriving()) {
+                    if (player.currentCar.fuel <= 0f) {
+                        player.currentCar.engineRunning = false;
+                        player.showToast("Out of fuel!");
+                    } else {
+                        player.currentCar.engineRunning = !player.currentCar.engineRunning;
+                        player.showToast(player.currentCar.engineRunning ? "Engine Started" : "Engine Shut Off");
+                    }
+                    return true;
+                }
                 if (keycode == Input.Keys.E && player.alive) {
-                    handleContextualInteract();
+                    if (player.isDriving()) {
+                        player.exitCar(world);
+                    } else {
+                        handleContextualInteract();
+                    }
                     return true;
                 }
                 if (keycode == Input.Keys.SPACE && player.canShove()) {
@@ -279,7 +299,7 @@ public class SixMonthsLaterGame extends ApplicationAdapter {
                     }
                     return true;
                 }
-                if (button == Input.Buttons.LEFT && player.alive && !player.aiming) {
+                if (button == Input.Buttons.LEFT && player.alive && !player.aiming && !player.isDriving()) {
                     // Click on a lootable container object in the world to search/loot it
                     tmpVec3.set(screenX, screenY, 0f);
                     cam2d.unproject(tmpVec3);
@@ -392,13 +412,20 @@ public class SixMonthsLaterGame extends ApplicationAdapter {
     }
 
     private void handleContextualInteract() {
-        // Priority 1: Drink from nearby Sink/Tap
+        // Priority 1: Enter nearby drivable Car
+        Car nearbyCar = world.findNearestCar(player.pos.x, player.pos.y, 2.6f);
+        if (nearbyCar != null) {
+            inventoryHud.closeAll();
+            player.enterCar(nearbyCar);
+            return;
+        }
+        // Priority 2: Drink from nearby Sink/Tap
         Prop sink = world.findNearestSink(player.pos.x, player.pos.y, 1.85f);
         if (sink != null) {
             player.drinkFromSink();
             return;
         }
-        // Priority 2: Open/Close nearby Door (Containers are looted by clicking them directly!)
+        // Priority 3: Open/Close nearby Door (Containers are looted by clicking them directly!)
         WallSegment door = world.findNearestDoor(player.pos.x, player.pos.y, 1.85f);
         if (door != null) {
             door.open = !door.open;
@@ -447,11 +474,12 @@ public class SixMonthsLaterGame extends ApplicationAdapter {
         for (Zombie z : zombies) {
             if (z.isAlive()) aliveCount++;
         }
-        Prop nearbySink = world.findNearestSink(player.pos.x, player.pos.y, 1.85f);
-        LootContainer nearbyContainer = world.findNearestContainer(player.pos.x, player.pos.y, 1.95f);
-        WallSegment nearbyDoor = world.findNearestDoor(player.pos.x, player.pos.y, 1.85f);
+        Prop nearbySink = player.isDriving() ? null : world.findNearestSink(player.pos.x, player.pos.y, 1.85f);
+        LootContainer nearbyContainer = player.isDriving() ? null : world.findNearestContainer(player.pos.x, player.pos.y, 1.95f);
+        WallSegment nearbyDoor = player.isDriving() ? null : world.findNearestDoor(player.pos.x, player.pos.y, 1.85f);
+        Car nearbyCar = player.isDriving() ? null : world.findNearestCar(player.pos.x, player.pos.y, 2.6f);
 
-        hudRenderer.render(player, aliveCount, zombies.size(), nearbySink, nearbyContainer, nearbyDoor, cam2d);
+        hudRenderer.render(player, aliveCount, zombies.size(), nearbySink, nearbyContainer, nearbyDoor, nearbyCar, cam2d);
         inventoryHud.render(player);
         worldMap.render(player, world);
         pauseMenu.render(dt);
@@ -486,7 +514,11 @@ public class SixMonthsLaterGame extends ApplicationAdapter {
         currentZoom += (targetZoom - currentZoom) * Math.min(1f, 10f * dt);
         float lookAheadX = 0f;
         float lookAheadY = 0f;
-        if (player.aiming && player.alive) {
+        if (player.isDriving() && player.alive) {
+            float aheadDist = MathUtils.clamp(player.currentCar.speedKmh / Car.MAX_FORWARD_KMH, -0.35f, 1f) * 4.8f;
+            lookAheadX = MathUtils.cos(player.currentCar.heading) * aheadDist;
+            lookAheadY = MathUtils.sin(player.currentCar.heading) * aheadDist;
+        } else if (player.aiming && player.alive) {
             float dx = MathUtils.clamp(mouseWorld.x - player.pos.x, -5f, 5f);
             float dy = MathUtils.clamp(mouseWorld.y - player.pos.y, -5f, 5f);
             lookAheadX = dx * 0.22f;
@@ -516,7 +548,44 @@ public class SixMonthsLaterGame extends ApplicationAdapter {
         if (!player.alive) {
             player.vel.setZero();
             player.moveSpeedRatio = 0f;
+            for (Car c : world.cars) c.updateParked(dt, world);
             return;
+        }
+
+        // Driving mode
+        if (player.isDriving()) {
+            player.aiming = false;
+            player.sprinting = false;
+            player.sneaking = false;
+            player.moveSpeedRatio = 0f;
+            player.updateActions(dt);
+
+            // Stamina slowly recovers while seated in a vehicle
+            player.stamina = Math.min(player.maxStamina, player.stamina + 14f * player.getStaminaRegenMultiplier() * dt);
+
+            float throttle = 0f;
+            if (Gdx.input.isKeyPressed(Input.Keys.W)) throttle += 1f;
+            if (Gdx.input.isKeyPressed(Input.Keys.S)) throttle -= 1f;
+            float steer = 0f;
+            if (Gdx.input.isKeyPressed(Input.Keys.A)) steer -= 1f;
+            if (Gdx.input.isKeyPressed(Input.Keys.D)) steer += 1f;
+            boolean handbrake = Gdx.input.isKeyPressed(Input.Keys.SPACE);
+
+            float[] carShake = {0f};
+            player.currentCar.updateDriving(dt, throttle, steer, handbrake, player, world, zombies, carShake);
+            if (carShake[0] > 0f) {
+                screenShake = Math.max(screenShake, carShake[0]);
+            }
+
+            for (Car c : world.cars) {
+                if (c != player.currentCar) c.updateParked(dt, world);
+            }
+            return;
+        }
+
+        // Update parked cars while on foot
+        for (Car c : world.cars) {
+            c.updateParked(dt, world);
         }
 
         player.aiming = Gdx.input.isButtonPressed(Input.Buttons.RIGHT)

@@ -47,6 +47,9 @@ public class VisionSystem {
         originIsoY = IsoMath.worldToIsoY(px, py);
 
         float flashBonus = player.inventory.flashlightOn ? 3.5f : 0f;
+        if (player.isDriving() && player.currentCar.headlightsOn) {
+            flashBonus = Math.max(flashBonus, 6.0f);
+        }
         float focusedRange = FOCUSED_RANGE + flashBonus;
 
         // 1. Cast 200-degree total cone (focused + 30 deg peripheral on each side)
@@ -117,6 +120,9 @@ public class VisionSystem {
             return false;
         }
         float flashBonus = player.inventory.flashlightOn ? 3.5f : 0f;
+        if (player.isDriving() && player.currentCar.headlightsOn) {
+            flashBonus = Math.max(flashBonus, 6.0f);
+        }
         float maxRange = getRangeForOffset(absDiff, flashBonus);
         if (dist2 > maxRange * maxRange) {
             return false;

@@ -273,6 +273,18 @@ public class WorldMapRenderer implements Disposable {
         drawMapLabel("DOWNTOWN", 408f, 396f, uMin, uMax, vMin, vMax, vx, vy, mapSide);
         drawMapLabel("SOUTHBEND", 440f, 585f, uMin, uMax, vMin, vMax, vx, vy, mapSide);
 
+        // Live drivable cars shown as small cyan markers on the map
+        batch.setColor(0.32f, 0.88f, 0.96f, 0.92f);
+        for (com.sixmonthslater.entity.Car c : world.cars) {
+            float cu = c.pos.x / GameWorld.WIDTH;
+            float cv = c.pos.y / GameWorld.HEIGHT;
+            if (cu < uMin || cu > uMax || cv < vMin || cv > vMax) continue;
+            float cmx = vx + ((cu - uMin) / (uMax - uMin)) * mapSide;
+            float cmy = vy + (1f - (cv - vMin) / (vMax - vMin)) * mapSide;
+            batch.draw(ui.moodleCircle, cmx - 3f, cmy - 3f, 6f, 6f);
+        }
+        batch.setColor(Color.WHITE);
+
         // Live pulsing player marker
         float pu = player.pos.x / GameWorld.WIDTH;
         float pv = player.pos.y / GameWorld.HEIGHT;
@@ -295,6 +307,7 @@ public class WorldMapRenderer implements Disposable {
         lx = drawLegendSwatch(lx, ly, new Color(0.32f, 0.50f, 0.66f, 1f), "Residential");
         lx = drawLegendSwatch(lx, ly, new Color(0.52f, 0.32f, 0.56f, 1f), "Commercial");
         lx = drawLegendSwatch(lx, ly, new Color(0.46f, 0.40f, 0.22f, 1f), "Farmland");
+        lx = drawLegendSwatch(lx, ly, new Color(0.32f, 0.88f, 0.96f, 1f), "Cars");
         lx = drawLegendSwatch(lx, ly, new Color(0.98f, 0.92f, 0.36f, 1f), "You");
 
         String navHint = String.format("Zoom %.1fx  |  Scroll: Zoom  |  Drag: Pan  |  [M] Close", mapZoom);

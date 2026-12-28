@@ -60,6 +60,9 @@ public class Player {
 
     public final Inventory inventory = new Inventory();
 
+    /** Currently driven 3D car (null when on foot) */
+    public Car currentCar = null;
+
     public boolean aiming = false;
     public boolean sneaking = false;
     public boolean sprinting = false;
@@ -109,6 +112,7 @@ public class Player {
         zombiesKilled = 0;
         timeSurvived = 0f;
         inventory.resetStarterKit();
+        currentCar = null;
         aiming = false;
         sneaking = false;
         sprinting = false;
@@ -169,12 +173,44 @@ public class Player {
         statusToastTimer = 2.6f;
     }
 
+    public boolean isDriving() {
+        return currentCar != null;
+    }
+
+    public void enterCar(Car car) {
+        if (!alive || car == null) return;
+        cancelActions();
+        currentCar = car;
+        aiming = false;
+        sneaking = false;
+        sprinting = false;
+        if (car.fuel > 0f) {
+            car.engineRunning = true;
+        }
+        pos.set(car.pos);
+        facingAngle = car.heading;
+        showToast("Driving " + car.style.displayName + " — [W/S] Drive  [A/D] Steer  [L] Lights  [E] Exit");
+    }
+
+    public void exitCar(com.sixmonthslater.world.GameWorld world) {
+        if (currentCar == null) return;
+        Car car = currentCar;
+        car.findSafeExitPosition(world, pos);
+        car.engineRunning = false;
+        car.braking = false;
+        currentCar = null;
+        vel.setZero();
+        showToast("Exited " + car.style.displayName);
+    }
+
     public boolean canSwing() {
+        if (isDriving()) return false;
         float cost = (inventory.equippedWeapon != null) ? inventory.equippedWeapon.staminaCost : 6f;
         return alive && swingCooldown <= 0f && shoveTimer <= 0f && stamina >= Math.max(4f, cost * 0.6f);
     }
 
     public boolean canShove() {
+        if (isDriving()) return false;
         return alive && shoveCooldown <= 0f && swingTimer <= 0f && stamina >= 5f;
     }
 

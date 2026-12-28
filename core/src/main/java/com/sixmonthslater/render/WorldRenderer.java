@@ -11,6 +11,7 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Disposable;
+import com.sixmonthslater.entity.Car;
 import com.sixmonthslater.entity.Player;
 import com.sixmonthslater.entity.Zombie;
 import com.sixmonthslater.math.IsoMath;
@@ -31,13 +32,14 @@ import java.util.List;
  */
 public class WorldRenderer implements Disposable {
     private static class RenderItem {
-        enum Kind { WALL, PROP, PLAYER, ZOMBIE }
+        enum Kind { WALL, PROP, PLAYER, ZOMBIE, CAR }
         Kind kind;
         float depth;
         WallSegment wall;
         Prop prop;
         Player player;
         Zombie zombie;
+        Car car;
     }
 
     private final SpriteBatch spriteBatch;
@@ -45,6 +47,7 @@ public class WorldRenderer implements Disposable {
     private final ShapeRenderer shapeRenderer;
     private final WorldTextures textures;
     private final Humanoid3DRenderer humanoid3D;
+    private final Car3DRenderer car3D;
     private final List<RenderItem> renderList = new ArrayList<>(512);
     private final Comparator<RenderItem> depthComparator = (a, b) -> Float.compare(a.depth, b.depth);
     private final Vector2 tmpCorner = new Vector2();
@@ -55,6 +58,7 @@ public class WorldRenderer implements Disposable {
         this.modelBatch = new ModelBatch();
         this.shapeRenderer = new ShapeRenderer();
         this.humanoid3D = new Humanoid3DRenderer();
+        this.car3D = new Car3DRenderer();
     }
 
     public void render(GameWorld world, Player player, List<Zombie> zombies,
@@ -109,8 +113,16 @@ public class WorldRenderer implements Disposable {
             spriteBatch.draw(bt, isoX - w * 0.5f, isoY - h * 0.5f, w, h);
         }
 
-        // Ground contact shadows under entities
-        drawEntityShadow(player.pos.x, player.pos.y, 1.0f, 1.0f);
+        // Ground contact shadows under entities & 3D cars
+        if (!player.isDriving()) {
+            drawEntityShadow(player.pos.x, player.pos.y, 1.0f, 1.0f);
+        }
+        for (Car c : world.cars) {
+            if (c.pos.x >= minTileX - 2 && c.pos.x <= maxTileX + 2
+                    && c.pos.y >= minTileY - 2 && c.pos.y <= maxTileY + 2) {
+                drawEntityShadow(c.pos.x, c.pos.y, 2.35f, 0.85f);
+            }
+        }
         for (Zombie z : zombies) {
             if (z.visibilityAlpha > 0.02f
                     && z.pos.x >= minTileX && z.pos.x <= maxTileX
@@ -135,7 +147,9 @@ public class WorldRenderer implements Disposable {
 
         for (int i = 0; i < renderList.size(); i++) {
             RenderItem item = renderList.get(i);
-            boolean is3D = (item.kind == RenderItem.Kind.PLAYER || item.kind == RenderItem.Kind.ZOMBIE);
+            boolean is3D = (item.kind == RenderItem.Kind.PLAYER
+                    || item.kind == RenderItem.Kind.ZOMBIE
+                    || item.kind == RenderItem.Kind.CAR);
 
             if (is3D) {
                 if (batch2DOpen) {
@@ -149,8 +163,10 @@ public class WorldRenderer implements Disposable {
                 }
                 if (item.kind == RenderItem.Kind.PLAYER) {
                     humanoid3D.renderPlayer(modelBatch, item.player);
-                } else {
+                } else if (item.kind == RenderItem.Kind.ZOMBIE) {
                     humanoid3D.renderZombie(modelBatch, item.zombie);
+                } else {
+                    car3D.renderCar(modelBatch, item.car);
                 }
             } else {
                 if (batch3DOpen) {
@@ -283,11 +299,22 @@ public class WorldRenderer implements Disposable {
             }
         }
 
-        RenderItem pItem = new RenderItem();
-        pItem.kind = RenderItem.Kind.PLAYER;
-        pItem.player = player;
-        pItem.depth = player.depthKey();
-        renderList.add(pItem);
+        if (!player.isDriving()) {
+            RenderItem pItem = new RenderItem();
+            pItem.kind = RenderItem.Kind.PLAYER;
+            pItem.player = player;
+            pItem.depth = player.depthKey();
+            renderList.add(pItem);
+        }
+
+        for (Car c : world.cars) {
+            if (c.pos.x < minTileX - 2 || c.pos.x > maxTileX + 2 || c.pos.y < minTileY - 2 || c.pos.y > maxTileY + 2) continue;
+            RenderItem cItem = new RenderItem();
+            cItem.kind = RenderItem.Kind.CAR;
+            cItem.car = c;
+            cItem.depth = c.depthKey();
+            renderList.add(cItem);
+        }
 
         for (Zombie z : zombies) {
             if (z.visibilityAlpha <= 0.02f) continue;
@@ -392,5 +419,6 @@ public class WorldRenderer implements Disposable {
         modelBatch.dispose();
         shapeRenderer.dispose();
         humanoid3D.dispose();
+        car3D.dispose();
     }
 }

@@ -1,7 +1,9 @@
 package com.sixmonthslater.world;
 
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
+import com.sixmonthslater.entity.Car;
 import com.sixmonthslater.items.ItemType;
 
 import java.util.ArrayList;
@@ -38,6 +40,7 @@ public class GameWorld {
     public final List<WallSegment> walls = new ArrayList<>();
     public final List<Prop> props = new ArrayList<>();
     public final List<LootContainer> containers = new ArrayList<>();
+    public final List<Car> cars = new ArrayList<>();
     public final List<Vector2> residentialSpawns = new ArrayList<>();
     public final List<Vector2> zombieSpawns = new ArrayList<>();
 
@@ -164,6 +167,75 @@ public class GameWorld {
 
         // 6. Populate natural noise-clustered forests & groves in open green spaces
         populateOrganicForests();
+
+        // 7. Spawn drivable 3D cars parked naturally across Downtown, Suburbs & Country
+        spawnDrivableCars();
+    }
+
+    private void spawnDrivableCars() {
+        Color[] palette = {
+                new Color(0.22f, 0.34f, 0.48f, 1f), // Steel Blue
+                new Color(0.54f, 0.18f, 0.18f, 1f), // Burgundy
+                new Color(0.22f, 0.38f, 0.25f, 1f), // Forest Green
+                new Color(0.64f, 0.65f, 0.66f, 1f), // Silver
+                new Color(0.56f, 0.46f, 0.32f, 1f), // Desert Tan
+                new Color(0.24f, 0.25f, 0.27f, 1f), // Charcoal
+                new Color(0.76f, 0.75f, 0.70f, 1f)  // Cream White
+        };
+
+        // Curated realistic road/parking/driveway spots across every neighborhood & country road
+        float[][] spots = {
+                // Downtown Commercial avenues & parking lots
+                {348, 393, 0f}, {390, 399, MathUtils.PI}, {444, 393, 0f}, {472, 350, MathUtils.PI},
+                {358, 446, 0f}, {424, 446, MathUtils.PI}, {480, 418, MathUtils.HALF_PI},
+                {338, 368, -MathUtils.HALF_PI}, {408, 424, MathUtils.HALF_PI},
+                // Maple Creek Suburbs (West)
+                {162, 366, 0f}, {228, 362, MathUtils.PI}, {276, 372, 0f},
+                {172, 412, MathUtils.HALF_PI}, {250, 434, -MathUtils.HALF_PI},
+                {188, 476, 0f}, {264, 470, MathUtils.PI}, {132, 432, 0f},
+                // Oakridge Heights (Northeast)
+                {486, 210, 0f}, {562, 200, MathUtils.PI}, {610, 222, 0f},
+                {482, 274, 0f}, {554, 270, MathUtils.PI}, {516, 316, MathUtils.HALF_PI},
+                {588, 312, -MathUtils.HALF_PI},
+                // Southbend Village (South)
+                {388, 550, 0f}, {482, 548, MathUtils.PI}, {438, 588, MathUtils.HALF_PI},
+                {394, 624, 0f}, {490, 620, MathUtils.PI}, {462, 658, MathUtils.HALF_PI},
+                // Greenvale Country (dirt roads & farmsteads)
+                {102, 152, 0f}, {228, 162, MathUtils.PI}, {334, 130, 0f}, {480, 98, 0f},
+                {614, 96, MathUtils.PI}, {78, 268, MathUtils.HALF_PI}, {182, 250, 0.5f},
+                {104, 570, 0.4f}, {204, 654, 0.15f}, {642, 466, MathUtils.HALF_PI},
+                {656, 574, -MathUtils.HALF_PI}, {574, 694, MathUtils.PI}
+        };
+
+        Car.BodyStyle[] styles = Car.BodyStyle.values();
+        int carId = 1;
+        for (int i = 0; i < spots.length; i++) {
+            float cx = spots[i][0] + 0.5f;
+            float cy = spots[i][1] + 0.5f;
+            float heading = spots[i][2];
+            if (getBuildingIdAt(cx, cy) != 0) continue;
+
+            Car.BodyStyle style = styles[mapRng.nextInt(styles.length)];
+            Color col = palette[mapRng.nextInt(palette.length)];
+            float fuel = 45f + lootRng.nextFloat() * 52f;
+            cars.add(new Car(carId++, cx, cy, heading, style, col, fuel));
+        }
+    }
+
+    public Car findNearestCar(float px, float py, float maxDist) {
+        Car best = null;
+        float bestD2 = maxDist * maxDist;
+        for (int i = 0; i < cars.size(); i++) {
+            Car c = cars.get(i);
+            float dx = c.pos.x - px;
+            float dy = c.pos.y - py;
+            float d2 = dx * dx + dy * dy;
+            if (d2 < bestD2) {
+                bestD2 = d2;
+                best = c;
+            }
+        }
+        return best;
     }
 
     // ==================== DOWNTOWN COMMERCIAL CORE ====================
